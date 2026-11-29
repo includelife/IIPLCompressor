@@ -3,6 +3,7 @@ import cv2
 import numpy
 import os,sys    
 import zipfile
+import tempfile
 import shutil 
 import iipl_head
 
@@ -19,26 +20,26 @@ DECOMP_CROP_PORT_IMG_NAME ='crop_portrait.jpg'
 DECOMP_CROP_CV_IMG_NAME = 'crop_cv.iipl'
 
 
-def recover_cv_from_iipl(iipl_file_path,out_path_folder):
-    if not zipfile.is_zipfile(iipl_file_path):
-        print 'ERROR: %s is not a zip file' % iipl_file_path
-    
-    tmp_dir = iipl_file_path.rstrip('.iipl/') + '.tmp'
+def recover_cv_from_iipl(iipl_file_path, out_path_folder):
+    tmp_dir = tempfile.mkdtemp(prefix='iipl-')
+    try:
+        with zipfile.ZipFile(iipl_file_path, 'r') as archive:
+            images = [entry for entry in archive.infolist()
+                      if entry.filename.rsplit('/', 1)[-1] == DECOMP_CROP_CV_IMG_NAME]
+            if len(images) != 1:
+                raise ValueError('Expected one compressed image in the IIPL archive')
+            image = images[0]
+            if image.file_size > 64 * 1024 * 1024:
+                raise ValueError('Compressed image exceeds the 64 MiB extraction limit')
+            image_path = os.path.join(tmp_dir, DECOMP_CROP_CV_IMG_NAME)
+            with archive.open(image) as source, open(image_path, 'wb') as target:
+                shutil.copyfileobj(source, target)
 
-    zfile = zipfile.ZipFile(iipl_file_path, 'r')
-    for name in zfile.namelist():
-        (_, filename) = os.path.split(name)
-        print "Decompressing " + filename + " on " + tmp_dir
-        if not os.path.exists(tmp_dir):
-            os.makedirs(tmp_dir)
+        recover_cv_from_tmp_folder(tmp_dir, out_path_folder)
+    finally:
+        if not KEEP_TMP_FILE:
+            shutil.rmtree(tmp_dir)
 
-        zfile.extract(name, tmp_dir)
-
-    recover_cv_from_tmp_folder(tmp_dir,out_path_folder)
-
-    # remove tmp_dir
-    if not KEEP_TMP_FILE:
-        shutil.rmtree(tmp_dir)
 
 def recover_cv_from_tmp_folder(decompress_folder,out_path_folder):
 
